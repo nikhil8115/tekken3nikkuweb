@@ -1,0 +1,88 @@
+{
+  "fileName": "tekken3.zip",
+  "totalSize": 495409412,
+  "chunkSize": 25165824,
+  "sha256": "552db279f568591b444321be5339328390c56a03480c8532270443e751eec19e",
+  "parts": [
+    {
+      "path": "rom/chunks/tekken3.part01",
+      "size": 25165824
+    },
+    {
+      "path": "rom/chunks/tekken3.part02",
+      "size": 25165824
+    },
+    {
+      "path": "rom/chunks/tekken3.part03",
+      "size": 25165824
+    },
+    {
+      "path": "rom/chunks/tekken3.part04",
+      "size": 25165824
+    },
+    {
+      "path": "rom/chunks/tekken3.part05",
+      "size": 25165824
+    },
+    {
+      "path": "rom/chunks/tekken3.part06",
+      "size": 25165824
+    },
+    {
+      "path": "rom/chunks/tekken3.part07",
+      "size": 25165824
+    },
+    {
+      "path": "rom/chunks/tekken3.part08",
+      "size": 25165824
+    },
+    {
+      "path": "rom/chunks/tekken3.part09",
+      "size": 25165824
+    },
+    {
+      "path": "rom/chunks/tekken3.part10",
+      "size": 25165824
+    },
+    {
+      "path": "rom/chunks/tekken3.part11",
+      "size": 25165824
+    },
+    {
+      "path": "rom/chunks/tekken3.part12",
+      "size": 25165824
+    },
+    {
+      "path": "rom/chunks/tekken3.part13",
+      "size": 25165824
+    },
+    {
+      "path": "rom/chunks/tekken3.part14",
+      "size": 25165824
+    },
+    {
+      "path": "rom/chunks/tekken3.part15",
+      "size": 25165824
+    },
+    {
+      "path": "rom/chunks/tekken3.part16",
+      "size": 25165824
+    },
+    {
+      "path": "rom/chunks/tekken3.part17",
+      "size": 25165824
+    },
+    {
+      "path": "rom/chunks/tekken3.part18",
+      "size": 25165824
+    },
+    {
+      "path": "rom/chunks/tekken3.part19",
+      "size": 25165824
+    },
+    {
+      "path": "rom/chunks/tekken3.part20",
+      "size": 17258756
+    }
+  ]
+}

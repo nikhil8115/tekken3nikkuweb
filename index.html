@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>TEKKEN 3 — Browser PS1 Arcade</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="badge-num">T3</div>
+      <div>
+        <h1>Tekken 3 • Web Arcade</h1>
+        <p>PlayStation 1 WebAssembly • Android Touch • 2P Code Pairing</p>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <span class="pill">
+        <span class="dot" id="romDot"></span>
+        <span id="romText">Checking ROM...</span>
+      </span>
+      <span class="pill">
+        <span class="dot" id="biosDot"></span>
+        <span id="biosText">BIOS: HLE</span>
+      </span>
+      <span class="pill">
+        <span class="dot" id="pairDot"></span>
+        <span id="pairText">2P: Solo</span>
+      </span>
+
+      <button id="hostBtn" class="accent-blue" type="button">Host 2P Room</button>
+      <button id="joinBtn" class="accent-blue" type="button">Join 2P Room</button>
+      <button id="unlockBtn" type="button" title="Toggle Unlock All Characters & Modes (SLUS-00402)">All Chars: On</button>
+      <button id="touchModeBtn" type="button">Touch: Auto</button>
+      <button id="fsBtn" type="button">Fullscreen</button>
+
+      <label class="btn" title="Optional: Load a PlayStation BIOS (.bin) such as scph5501.bin">
+        BIOS (.bin)
+        <input type="file" id="biosInput" accept=".bin,.rom,.img" />
+      </label>
+      <label class="btn" title="Optional: Load your own .zip, .chd, or .bin file">
+        Load ROM
+        <input type="file" id="localRomInput" accept=".zip,.chd,.bin,.iso,.pbp" />
+      </label>
+
+      <button id="threadsBtn" type="button">Threads: Off</button>
+      <button id="reloadBtn" class="primary" type="button">Restart</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="pair-bar hidden" id="pairBar">
+      <div class="pair-code-box">
+        <span id="pairBarInfo">Share this code with Player 2:</span>
+        <span class="code-chip" id="pairCodeValue">------</span>
+      </div>
+      <div class="toolbar">
+        <button id="copyCodeBtn" type="button">Copy Code</button>
+        <button id="copyLinkBtn" type="button">Copy Invite Link</button>
+        <button id="leavePairBtn" class="primary" type="button">Leave 2P</button>
+      </div>
+    </section>
+
+    <div class="stage-shell" id="stageShell">
+      <button class="exit-fs-btn" id="exitFsBtn" type="button">Exit Fullscreen</button>
+
+      <section class="stage-card">
+        <div class="viewport-wrap">
+          <div id="game"></div>
+
+          <div id="remoteStage">
+            <video id="remoteVideo" playsinline autoplay></video>
+            <div class="remote-hud">
+              <span class="pill" id="remoteBadge">Player 2 Stream</span>
+              <button id="unmuteBtn" class="primary" type="button" style="display:none;">Tap for Sound</button>
+            </div>
+          </div>
+
+          <div class="loader-overlay hidden" id="loaderOverlay">
+            <strong id="loaderTitle">Loading Tekken 3...</strong>
+            <div class="progress-track">
+              <div class="progress-fill" id="progressFill"></div>
+            </div>
+            <span id="loaderSub" style="font-size:12px;color:#98a2b8;">0%</span>
+            <div class="loader-actions">
+              <button id="loaderJoinBtn" class="accent-blue" type="button">Join 2P Room Instead</button>
+              <label class="btn">
+                Pick Local File
+                <input type="file" id="loaderRomInput" accept=".zip,.chd,.bin,.iso,.pbp" />
+              </label>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Responsive Android & Touch Arcade Pad -->
+      <section class="touch-pad" id="touchPad" aria-label="Touch Arcade Controls">
+        <div class="touch-side">
+          <div class="shoulder-row">
+            <button class="pad-btn shoulder-btn" type="button" data-btn="12">L2</button>
+            <button class="pad-btn shoulder-btn" type="button" data-btn="10">L1</button>
+          </div>
+          <div class="dpad-ring" id="dpadRing" aria-label="8-Way D-Pad">
+            <div class="dpad-dir dpad-up">▲</div>
+            <div class="dpad-dir dpad-down">▼</div>
+            <div class="dpad-dir dpad-left">◀</div>
+            <div class="dpad-dir dpad-right">▶</div>
+          </div>
+        </div>
+
+        <div class="meta-col">
+          <span class="player-tag" id="padPlayerTag">Player 1</span>
+          <button class="pad-btn meta-btn" type="button" data-btn="2">SELECT</button>
+          <button class="pad-btn meta-btn" type="button" data-btn="3">START</button>
+        </div>
+
+        <div class="touch-side">
+          <div class="shoulder-row">
+            <button class="pad-btn shoulder-btn" type="button" data-btn="11">R1</button>
+            <button class="pad-btn shoulder-btn" type="button" data-btn="13">R2</button>
+          </div>
+          <div class="face-diamond">
+            <button class="pad-btn face-btn face-tri" type="button" data-btn="9">△<small>RP</small></button>
+            <button class="pad-btn face-btn face-sq" type="button" data-btn="1">□<small>LP</small></button>
+            <button class="pad-btn face-btn face-cir" type="button" data-btn="8">○<small>RK</small></button>
+            <button class="pad-btn face-btn face-crs" type="button" data-btn="0">×<small>LK</small></button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="info-grid">
+      <div class="card">
+        <h2>Player 1 Controls (Keyboard)</h2>
+        <div class="keys-grid">
+          <div class="key-row"><span>Move / D-Pad</span><kbd>Arrow Keys</kbd></div>
+          <div class="key-row"><span>Start / Select</span><kbd>Enter</kbd> / <kbd>V</kbd></div>
+          <div class="key-row"><span>LP (□) / RP (△)</span><kbd>S</kbd> / <kbd>A</kbd></div>
+          <div class="key-row"><span>LK (×) / RK (○)</span><kbd>X</kbd> / <kbd>Z</kbd></div>
+          <div class="key-row"><span>L1 / R1</span><kbd>Q</kbd> / <kbd>E</kbd></div>
+          <div class="key-row"><span>L2 / R2</span><kbd>Tab</kbd> / <kbd>R</kbd></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Player 2 Local Controls (Same PC)</h2>
+        <div class="keys-grid">
+          <div class="key-row"><span>Move / D-Pad</span><kbd>I J K L</kbd></div>
+          <div class="key-row"><span>Start / Select</span><kbd>Space</kbd> / <kbd>Bksp</kbd></div>
+          <div class="key-row"><span>LP (□) / RP (△)</span><kbd>U</kbd> / <kbd>O</kbd></div>
+          <div class="key-row"><span>LK (×) / RK (○)</span><kbd>N</kbd> / <kbd>M</kbd></div>
+          <div class="key-row"><span>L1 / R1</span><kbd>7</kbd> / <kbd>9</kbd></div>
+          <div class="key-row"><span>L2 / R2</span><kbd>8</kbd> / <kbd>0</kbd></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>2P Code Pairing &amp; Android Guide</h2>
+        <ul class="notes">
+          <li><strong>Online 2P (Phone or PC):</strong> Player 1 clicks <strong>Host 2P Room</strong> and shares the 6-character code or invite link. Player 2 taps <strong>Join 2P Room</strong> and enters the code—Player 2 streams live video/audio and controls P2 without downloading the ROM.</li>
+          <li><strong>Android Touch Pad:</strong> Shows automatically on phones/tablets with an 8-way sliding D-Pad (supports diagonals) and multi-touch LP/RP/LK/RK buttons. Rotate to landscape + tap <strong>Fullscreen</strong> for full arcade layout.</li>
+          <li><strong>GitHub Pages Ready:</strong> The ROM is split into 24 MB chunks inside <code>rom/chunks/</code> with <code>rom/manifest.json</code> so it deploys cleanly under GitHub's 100 MB file limit.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <div class="modal-backdrop hidden" id="joinModal">
+    <div class="modal-card">
+      <h2>Join 2-Player Room</h2>
+      <p>Enter the 6-character pairing code from Player 1's screen. Your phone or keyboard will control Player 2 directly.</p>
+      <input class="code-input" id="joinCodeInput" maxlength="8" placeholder="ABC123" autocomplete="off" />
+      <div class="modal-actions">
+        <button id="joinCancelBtn" type="button">Cancel</button>
+        <button id="joinConnectBtn" class="primary" type="button">Connect as Player 2</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
