@@ -300,6 +300,19 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (pathname === "/rom/tekken3.cue" || pathname === "/rom/tekken3.bin") {
+    const disc = resolveDiscFiles();
+    if (!disc) {
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("Disc files not found");
+      return;
+    }
+    const target = pathname.endsWith(".cue") ? disc.cuePath : disc.binPath;
+    const type = pathname.endsWith(".cue") ? "text/plain; charset=utf-8" : "application/octet-stream";
+    streamFile(req, res, target, type);
+    return;
+  }
+
   if (pathname === "/rom/tekken3.chd") {
     const chdPath = resolveChdPath();
     if (!chdPath) {

@@ -2,7 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#0b0d12" />
   <title>TEKKEN 3 — Browser PS1 Arcade</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -64,7 +67,10 @@
     </section>
 
     <div class="stage-shell" id="stageShell">
-      <button class="exit-fs-btn" id="exitFsBtn" type="button">Exit Fullscreen</button>
+      <div class="fs-top-bar" id="fsTopBar">
+        <button class="fs-pill-btn" id="fsTouchBtn" type="button">Pad: On</button>
+        <button class="fs-pill-btn primary" id="exitFsBtn" type="button">Exit Fullscreen</button>
+      </div>
 
       <section class="stage-card">
         <div class="viewport-wrap">
@@ -95,9 +101,9 @@
         </div>
       </section>
 
-      <!-- Responsive Android & Touch Arcade Pad -->
+      <!-- Responsive Android & Touch Arcade Pad (overlays game in Fullscreen) -->
       <section class="touch-pad" id="touchPad" aria-label="Touch Arcade Controls">
-        <div class="touch-side">
+        <div class="touch-side touch-left">
           <div class="shoulder-row">
             <button class="pad-btn shoulder-btn" type="button" data-btn="12">L2</button>
             <button class="pad-btn shoulder-btn" type="button" data-btn="10">L1</button>
@@ -116,7 +122,7 @@
           <button class="pad-btn meta-btn" type="button" data-btn="3">START</button>
         </div>
 
-        <div class="touch-side">
+        <div class="touch-side touch-right">
           <div class="shoulder-row">
             <button class="pad-btn shoulder-btn" type="button" data-btn="11">R1</button>
             <button class="pad-btn shoulder-btn" type="button" data-btn="13">R2</button>
@@ -160,7 +166,7 @@
         <h2>2P Code Pairing &amp; Android Guide</h2>
         <ul class="notes">
           <li><strong>Online 2P (Phone or PC):</strong> Player 1 clicks <strong>Host 2P Room</strong> and shares the 6-character code or invite link. Player 2 taps <strong>Join 2P Room</strong> and enters the code—Player 2 streams live video/audio and controls P2 without downloading the ROM.</li>
-          <li><strong>Android Touch Pad:</strong> Shows automatically on phones/tablets with an 8-way sliding D-Pad (supports diagonals) and multi-touch LP/RP/LK/RK buttons. Rotate to landscape + tap <strong>Fullscreen</strong> for full arcade layout.</li>
+          <li><strong>Android Fullscreen Overlay:</strong> Tap <strong>Fullscreen</strong> to auto-rotate to landscape with translucent D-Pad and LP/RP/LK/RK controls overlaid cleanly on top of the game.</li>
           <li><strong>GitHub Pages Ready:</strong> The ROM is split into 24 MB chunks inside <code>rom/chunks/</code> with <code>rom/manifest.json</code> so it deploys cleanly under GitHub's 100 MB file limit.</li>
         </ul>
       </div>

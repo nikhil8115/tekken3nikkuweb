@@ -31,6 +31,7 @@
   const unlockBtn = document.getElementById("unlockBtn");
   const touchModeBtn = document.getElementById("touchModeBtn");
   const fsBtn = document.getElementById("fsBtn");
+  const fsTouchBtn = document.getElementById("fsTouchBtn");
   const exitFsBtn = document.getElementById("exitFsBtn");
   const threadsBtn = document.getElementById("threadsBtn");
   const reloadBtn = document.getElementById("reloadBtn");
@@ -129,15 +130,27 @@
     document.body.classList.toggle("custom-touch-active", show);
     const labels = { auto: "Touch: Auto", on: "Touch: On", off: "Touch: Off" };
     touchModeBtn.textContent = labels[touchMode] || "Touch: Auto";
+    fsTouchBtn.textContent = show ? "Pad: On" : "Pad: Off";
   }
 
-  touchModeBtn.addEventListener("click", () => {
+  function cycleTouchMode() {
     const order = ["auto", "on", "off"];
     touchMode = order[(order.indexOf(touchMode) + 1) % order.length];
     localStorage.setItem("tekken3_touch_mode", touchMode);
     applyTouchMode();
+  }
+
+  touchModeBtn.addEventListener("click", cycleTouchMode);
+  fsTouchBtn.addEventListener("click", () => {
+    const currentlyVisible = touchPad.classList.contains("visible");
+    touchMode = currentlyVisible ? "off" : "on";
+    localStorage.setItem("tekken3_touch_mode", touchMode);
+    applyTouchMode();
   });
   applyTouchMode();
+
+  // Prevent accidental long-press context menu on Android touch pad
+  touchPad.addEventListener("contextmenu", (e) => e.preventDefault());
 
   // Threads toggle (only meaningful when server sends COOP/COEP headers)
   if (!canUseThreads) {
@@ -154,24 +167,90 @@
 
   reloadBtn.addEventListener("click", () => window.location.reload());
 
-  // Fullscreen helper (native fullscreen if supported + CSS fallback for iOS/Android)
-  function toggleFullscreen(forceExit) {
-    const enter = forceExit ? false : !stageShell.classList.contains("is-fullscreen");
-    stageShell.classList.toggle("is-fullscreen", enter);
-    if (enter && stageShell.requestFullscreen) {
-      stageShell.requestFullscreen().catch(() => {});
-    } else if (!enter && document.fullscreenElement && document.exitFullscreen) {
-      document.exitFullscreen().catch(() => {});
+  // =========================================================
+  // Unified Fullscreen Overlay (works on Android Chrome + Desktop)
+  // Fullscreens #stageShell so #touchPad ALWAYS overlays #game / #remoteStage!
+  // =========================================================
+  let nativeFsEntered = false;
+
+  function triggerEmuResize() {
+    if (window.EJS_emulator && typeof window.EJS_emulator.handleResize === "function") {
+      try {
+        window.EJS_emulator.handleResize();
+      } catch (_) {}
     }
   }
-  fsBtn.addEventListener("click", () => toggleFullscreen(false));
-  exitFsBtn.addEventListener("click", () => toggleFullscreen(true));
-  document.addEventListener("fullscreenchange", () => {
-    if (!document.fullscreenElement && stageShell.classList.contains("is-fullscreen")) {
-      // Keep CSS fullscreen only if user didn't press browser back/ESC
-      stageShell.classList.remove("is-fullscreen");
+
+  function toggleFullscreen(forceState) {
+    const isCurrentlyFs = stageShell.classList.contains("is-fullscreen");
+    const enter = typeof forceState === "boolean" ? forceState : !isCurrentlyFs;
+
+    stageShell.classList.toggle("is-fullscreen", enter);
+
+    if (enter) {
+      const reqFs =
+        stageShell.requestFullscreen ||
+        stageShell.webkitRequestFullscreen ||
+        stageShell.mozRequestFullScreen;
+      if (reqFs) {
+        Promise.resolve(reqFs.call(stageShell))
+          .then(() => {
+            nativeFsEntered = true;
+            if (isTouchDevice && screen.orientation && screen.orientation.lock) {
+              screen.orientation.lock("landscape").catch(() => {});
+            }
+          })
+          .catch(() => {
+            nativeFsEntered = false;
+          });
+      }
+      // Ensure touch pad is visible when controller is enabled on touch screens
+      applyTouchMode();
+    } else {
+      nativeFsEntered = false;
+      const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      if (fsEl) {
+        const exitFs = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exitFs) Promise.resolve(exitFs.call(document)).catch(() => {});
+      }
+      try {
+        if (screen.orientation && screen.orientation.unlock) {
+          screen.orientation.unlock();
+        }
+      } catch (_) {}
     }
-  });
+
+    setTimeout(triggerEmuResize, 60);
+    setTimeout(triggerEmuResize, 250);
+  }
+
+  fsBtn.addEventListener("click", () => toggleFullscreen(true));
+  exitFsBtn.addEventListener("click", () => toggleFullscreen(false));
+
+  function handleFsChange() {
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if (!fsEl) {
+      if (nativeFsEntered) {
+        nativeFsEntered = false;
+        stageShell.classList.remove("is-fullscreen");
+        try {
+          if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock();
+        } catch (_) {}
+        setTimeout(triggerEmuResize, 60);
+      }
+    } else if (fsEl !== stageShell && gameEl.contains(fsEl)) {
+      // If EmulatorJS somehow entered native fullscreen on an inner element, promote to #stageShell
+      const exitFs = document.exitFullscreen || document.webkitExitFullscreen;
+      if (exitFs) {
+        Promise.resolve(exitFs.call(document))
+          .then(() => toggleFullscreen(true))
+          .catch(() => {});
+      }
+    }
+  }
+
+  document.addEventListener("fullscreenchange", handleFsChange);
+  document.addEventListener("webkitfullscreenchange", handleFsChange);
 
   // =========================================================
   // Input Routing (1P Local / Host OR 2P Remote Guest)
@@ -182,6 +261,8 @@
   let mediaCall = null;
   let activeCode = "";
   let hostMediaSent = false;
+  let hostStreamTimer = null;
+  let guestGamepadRaf = null;
 
   const pressedButtons = new Set();
 
@@ -226,7 +307,11 @@
 
     btn.addEventListener("pointerdown", (e) => {
       e.preventDefault();
-      btn.setPointerCapture(e.pointerId);
+      if (btn.setPointerCapture) {
+        try {
+          btn.setPointerCapture(e.pointerId);
+        } catch (_) {}
+      }
       buttonPointers.set(e.pointerId, { btn, idx });
       btn.classList.add("active");
       setButtonState(idx, true);
@@ -236,10 +321,12 @@
       const info = buttonPointers.get(e.pointerId);
       if (!info) return;
       buttonPointers.delete(e.pointerId);
-      // Only release if no other finger is holding the same button
       let stillHeld = false;
       for (const item of buttonPointers.values()) {
-        if (item.idx === info.idx) stillHeld = true;
+        if (item.idx === info.idx) {
+          stillHeld = true;
+          break;
+        }
       }
       if (!stillHeld) {
         info.btn.classList.remove("active");
@@ -272,12 +359,11 @@
 
     const next = { 4: false, 5: false, 6: false, 7: false };
     if (dist > deadzone) {
-      const angle = (Math.atan2(dy, dx) * 180) / Math.PI; // -180 to 180
-      // 8-way sectors (45 deg each, overlapping nicely for diagonals)
-      if (angle > -157.5 && angle < -22.5) next[4] = true; // Up
-      if (angle > 22.5 && angle < 157.5) next[5] = true; // Down
-      if (angle > 112.5 || angle < -112.5) next[6] = true; // Left
-      if (angle > -67.5 && angle < 67.5) next[7] = true; // Right
+      const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+      if (angle > -157.5 && angle < -22.5) next[4] = true;
+      if (angle > 22.5 && angle < 157.5) next[5] = true;
+      if (angle > 112.5 || angle < -112.5) next[6] = true;
+      if (angle > -67.5 && angle < 67.5) next[7] = true;
     }
 
     for (const dir of [4, 5, 6, 7]) {
@@ -297,7 +383,11 @@
   dpadRing.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     dpadPointerId = e.pointerId;
-    dpadRing.setPointerCapture(e.pointerId);
+    if (dpadRing.setPointerCapture) {
+      try {
+        dpadRing.setPointerCapture(e.pointerId);
+      } catch (_) {}
+    }
     updateDpadFromPoint(e.clientX, e.clientY);
   });
   dpadRing.addEventListener("pointermove", (e) => {
@@ -312,7 +402,7 @@
     if (e.pointerId === dpadPointerId) clearDpad();
   });
 
-  // Guest Mode Keyboard & Gamepad forwarding (so Player 2 can also use PC keyboard/controller)
+  // Guest Mode Keyboard & Gamepad forwarding (runs ONLY while netRole === "guest")
   const guestKeyMap = {
     ArrowUp: 4,
     ArrowDown: 5,
@@ -349,42 +439,55 @@
     }
   });
 
-  // Guest Gamepad API polling
   const prevGamepadState = {};
-  function pollGuestGamepad() {
-    if (netRole === "guest" && navigator.getGamepads) {
-      const pads = navigator.getGamepads();
-      const pad = pads && Array.from(pads).find((p) => p && p.connected);
-      if (pad) {
-        const map = {
-          0: pad.buttons[0]?.pressed, // Cross
-          1: pad.buttons[2]?.pressed, // Square
-          8: pad.buttons[1]?.pressed, // Circle
-          9: pad.buttons[3]?.pressed, // Triangle
-          10: pad.buttons[4]?.pressed, // L1
-          11: pad.buttons[5]?.pressed, // R1
-          12: pad.buttons[6]?.pressed, // L2
-          13: pad.buttons[7]?.pressed, // R2
-          2: pad.buttons[8]?.pressed, // Select
-          3: pad.buttons[9]?.pressed, // Start
-          4: pad.buttons[12]?.pressed || (pad.axes[1] || 0) < -0.45,
-          5: pad.buttons[13]?.pressed || (pad.axes[1] || 0) > 0.45,
-          6: pad.buttons[14]?.pressed || (pad.axes[0] || 0) < -0.45,
-          7: pad.buttons[15]?.pressed || (pad.axes[0] || 0) > 0.45
-        };
-        for (const [idxStr, pressed] of Object.entries(map)) {
-          const idx = Number(idxStr);
-          const val = Boolean(pressed);
-          if (prevGamepadState[idx] !== val) {
-            prevGamepadState[idx] = val;
-            setButtonState(idx, val);
+  function startGuestGamepadLoop() {
+    stopGuestGamepadLoop();
+    function tick() {
+      if (netRole !== "guest") {
+        guestGamepadRaf = null;
+        return;
+      }
+      if (navigator.getGamepads) {
+        const pads = navigator.getGamepads();
+        const pad = pads && Array.from(pads).find((p) => p && p.connected);
+        if (pad) {
+          const map = {
+            0: pad.buttons[0]?.pressed,
+            1: pad.buttons[2]?.pressed,
+            8: pad.buttons[1]?.pressed,
+            9: pad.buttons[3]?.pressed,
+            10: pad.buttons[4]?.pressed,
+            11: pad.buttons[5]?.pressed,
+            12: pad.buttons[6]?.pressed,
+            13: pad.buttons[7]?.pressed,
+            2: pad.buttons[8]?.pressed,
+            3: pad.buttons[9]?.pressed,
+            4: pad.buttons[12]?.pressed || (pad.axes[1] || 0) < -0.45,
+            5: pad.buttons[13]?.pressed || (pad.axes[1] || 0) > 0.45,
+            6: pad.buttons[14]?.pressed || (pad.axes[0] || 0) < -0.45,
+            7: pad.buttons[15]?.pressed || (pad.axes[0] || 0) > 0.45
+          };
+          for (const [idxStr, pressed] of Object.entries(map)) {
+            const idx = Number(idxStr);
+            const val = Boolean(pressed);
+            if (prevGamepadState[idx] !== val) {
+              prevGamepadState[idx] = val;
+              setButtonState(idx, val);
+            }
           }
         }
       }
+      guestGamepadRaf = requestAnimationFrame(tick);
     }
-    requestAnimationFrame(pollGuestGamepad);
+    guestGamepadRaf = requestAnimationFrame(tick);
   }
-  requestAnimationFrame(pollGuestGamepad);
+
+  function stopGuestGamepadLoop() {
+    if (guestGamepadRaf !== null) {
+      cancelAnimationFrame(guestGamepadRaf);
+      guestGamepadRaf = null;
+    }
+  }
 
   // =========================================================
   // 2P WebRTC Code Pairing via PeerJS
@@ -427,6 +530,11 @@
 
   function cleanupPairing() {
     releaseAllButtons();
+    stopGuestGamepadLoop();
+    if (hostStreamTimer !== null) {
+      clearInterval(hostStreamTimer);
+      hostStreamTimer = null;
+    }
     hostMediaSent = false;
     try {
       if (mediaCall) mediaCall.close();
@@ -473,7 +581,7 @@
   function buildHostMediaStream() {
     const canvas = gameEl.querySelector("canvas");
     if (!canvas || !canvas.captureStream) return null;
-    const videoStream = canvas.captureStream(30);
+    const videoStream = canvas.captureStream(isTouchDevice ? 24 : 30);
     const tracks = [...videoStream.getVideoTracks()];
 
     for (const dest of audioDestinations.values()) {
@@ -489,18 +597,15 @@
     const stream = buildHostMediaStream();
     if (!stream) return;
     hostMediaSent = true;
+    if (hostStreamTimer !== null) {
+      clearInterval(hostStreamTimer);
+      hostStreamTimer = null;
+    }
     mediaCall = peer.call(dataConn.peer, stream);
     pairDot.className = "dot live";
     pairText.textContent = `2P Live • ${activeCode}`;
     pairBarInfo.textContent = "Player 2 connected & receiving live video/audio!";
   }
-
-  // Host poll in case guest connects before game canvas mounts
-  setInterval(() => {
-    if (netRole === "host" && dataConn && dataConn.open && !hostMediaSent) {
-      tryStartHostStream();
-    }
-  }, 1000);
 
   function startHostRoom() {
     if (typeof window.Peer !== "function") {
@@ -511,9 +616,7 @@
     activeCode = generateRoomCode();
     setPairUI("host", "Creating 2P room...", activeCode);
 
-    peer = new window.Peer(peerIdFromCode(activeCode), {
-      debug: 1
-    });
+    peer = new window.Peer(peerIdFromCode(activeCode), { debug: 1 });
 
     peer.on("open", () => {
       pairDot.className = "dot ok";
@@ -533,6 +636,9 @@
         pairDot.className = "dot live";
         pairBarInfo.textContent = "Player 2 paired! Starting video stream...";
         tryStartHostStream();
+        if (!hostMediaSent && hostStreamTimer === null) {
+          hostStreamTimer = setInterval(tryStartHostStream, 800);
+        }
       });
 
       conn.on("data", (msg) => {
@@ -547,6 +653,10 @@
 
       conn.on("close", () => {
         hostMediaSent = false;
+        if (hostStreamTimer !== null) {
+          clearInterval(hostStreamTimer);
+          hostStreamTimer = null;
+        }
         dataConn = null;
         pairDot.className = "dot ok";
         pairBarInfo.textContent = "Player 2 disconnected. Waiting for reconnect...";
@@ -571,7 +681,6 @@
       return;
     }
 
-    // Stop heavy local ROM download if Guest hasn't booted it yet
     abortChunkLoad = true;
     loaderOverlay.classList.add("hidden");
     joinModal.classList.add("hidden");
@@ -592,10 +701,11 @@
         pairBarInfo.textContent = "Paired as Player 2! Waiting for Host video...";
         pairText.textContent = `2P Guest • ${code}`;
         remoteBadge.textContent = "Player 2 • Waiting for Host game...";
-        // Force touch pad visible on mobile devices automatically
         applyTouchMode();
+        startGuestGamepadLoop();
       });
       dataConn.on("close", () => {
+        stopGuestGamepadLoop();
         remoteBadge.textContent = "Host disconnected";
         pairBarInfo.textContent = "Host disconnected.";
       });
@@ -647,7 +757,65 @@
   // =========================================================
   // EmulatorJS Boot & GitHub Pages Chunked ROM Loader
   // =========================================================
-  function launchEmulator(gameUrl, coreName, biosUrl) {
+  function patchEmulatorMemoryAndFullscreen() {
+    const emu = window.EJS_emulator;
+    if (emu) {
+      // Route EmulatorJS's own toolbar fullscreen button through our #stageShell fullscreen
+      // so Android touch controls stay overlaid on top of the game.
+      emu.toggleFullscreen = (enter) => {
+        toggleFullscreen(typeof enter === "boolean" ? enter : undefined);
+      };
+    }
+
+    // Allow EJS_externalFiles raw ArrayBuffers to write directly into Emscripten FS
+    if (window.EJS_GameManager && !window.EJS_GameManager.prototype.__tk3Patched) {
+      const origWrite = window.EJS_GameManager.prototype.writeFile;
+      window.EJS_GameManager.prototype.writeFile = function (path, data) {
+        const view = data instanceof ArrayBuffer ? new Uint8Array(data) : data;
+        return origWrite.call(this, path, view);
+      };
+      window.EJS_GameManager.prototype.__tk3Patched = true;
+    }
+
+    // Optimize EmulatorJS decompression worker: transfer buffer (zero copy) + terminate worker on finish
+    if (window.EJS_COMPRESSION && !window.EJS_COMPRESSION.prototype.__tk3Patched) {
+      window.EJS_COMPRESSION.prototype.decompressFile = function (method, data, updateMsg, fileCbFunc) {
+        return new Promise(async (callback) => {
+          const file = await this.getWorkerFile(method);
+          const workerUrl = URL.createObjectURL(file);
+          const worker = new Worker(workerUrl);
+          const files = {};
+          worker.onmessage = (ev) => {
+            if (!ev.data) return;
+            if (ev.data.t === 4) {
+              const pg = ev.data;
+              const num = Math.floor((pg.current / pg.total) * 100);
+              if (!isNaN(num)) updateMsg(" " + num.toString() + "%", true);
+            } else if (ev.data.t === 2) {
+              if (typeof fileCbFunc === "function") {
+                fileCbFunc(ev.data.file, ev.data.data);
+                files[ev.data.file] = true;
+              } else {
+                files[ev.data.file] = ev.data.data;
+              }
+            } else if (ev.data.t === 1) {
+              worker.terminate();
+              URL.revokeObjectURL(workerUrl);
+              callback(files);
+            }
+          };
+          if (data && data.buffer && data.byteOffset === 0 && data.byteLength === data.buffer.byteLength) {
+            worker.postMessage(data, [data.buffer]);
+          } else {
+            worker.postMessage(data);
+          }
+        });
+      };
+      window.EJS_COMPRESSION.prototype.__tk3Patched = true;
+    }
+  }
+
+  function launchEmulator(gameUrl, coreName, biosUrl, externalFiles) {
     if (emulatorBooted) return;
     emulatorBooted = true;
     loaderOverlay.classList.add("hidden");
@@ -656,17 +824,25 @@
     window.EJS_core = coreName;
     window.EJS_gameName = "Tekken 3";
     window.EJS_gameUrl = gameUrl;
+    if (externalFiles) {
+      window.EJS_externalFiles = externalFiles;
+    }
     window.EJS_pathtodata = "https://cdn.emulatorjs.org/stable/data/";
     window.EJS_color = "#e12d39";
     window.EJS_startOnLoaded = true;
     window.EJS_CacheLimit = 0;
     window.EJS_threads = useThreads;
     window.EJS_cheats = UNLOCK_ALL_CHEATS;
+    window.EJS_VirtualGamepadSettings = [];
+    window.EJS_defaultOptions = {
+      vsync: isTouchDevice ? "disabled" : "enabled",
+      rewindEnabled: "disabled",
+      fps: "hide"
+    };
     if (biosUrl) {
       window.EJS_biosUrl = biosUrl;
     }
 
-    // Default Player 1 + Local Player 2 keyboard/gamepad bindings
     window.EJS_defaultControls = {
       0: {
         0: { value: "x", value2: "BUTTON_2" },
@@ -704,12 +880,42 @@
       3: {}
     };
 
+    window.EJS_ready = () => {
+      patchEmulatorMemoryAndFullscreen();
+    };
+
     window.EJS_onGameStart = () => {
       emulatorStarted = true;
+      patchEmulatorMemoryAndFullscreen();
       applyUnlockCheats(unlockAllEnabled);
       setTimeout(() => applyUnlockCheats(unlockAllEnabled), 600);
       tryStartHostStream();
+      // Free assembled ROM Blob URL once EmulatorJS has written it to Emscripten MEMFS
+      if (activeBlobUrl) {
+        const toRevoke = activeBlobUrl;
+        activeBlobUrl = null;
+        setTimeout(() => URL.revokeObjectURL(toRevoke), 3000);
+      }
     };
+
+    // Patch EJS_GameManager & EJS_COMPRESSION the instant emulator.min.js defines them (before startOnLoad runs)
+    if (!window.EmulatorJS) {
+      let _emuClass;
+      Object.defineProperty(window, "EmulatorJS", {
+        configurable: true,
+        get() {
+          return _emuClass;
+        },
+        set(val) {
+          _emuClass = val;
+          delete window.EmulatorJS;
+          window.EmulatorJS = val;
+          patchEmulatorMemoryAndFullscreen();
+        }
+      });
+    } else {
+      patchEmulatorMemoryAndFullscreen();
+    }
 
     const loader = document.createElement("script");
     loader.src = "https://cdn.emulatorjs.org/stable/data/loader.js";
@@ -724,7 +930,7 @@
     let received = 0;
 
     let nextIdx = 0;
-    const concurrency = 4;
+    const concurrency = isTouchDevice ? 3 : 4;
 
     async function worker() {
       while (nextIdx < manifest.parts.length) {
@@ -750,6 +956,7 @@
     loaderTitle.textContent = "Preparing PlayStation Disc...";
     loaderSub.textContent = "Launching PCSX-ReARMed WebAssembly core...";
     const blob = new Blob(buffers, { type: "application/zip" });
+    buffers.length = 0;
     if (activeBlobUrl) URL.revokeObjectURL(activeBlobUrl);
     activeBlobUrl = URL.createObjectURL(blob);
     launchEmulator(activeBlobUrl, "psx", biosUrl);
@@ -775,7 +982,6 @@
   }
 
   async function boot() {
-    // Optional BIOS from sessionStorage
     let customBiosUrl = sessionStorage.getItem("tekken3_bios_b64") || null;
     const savedBiosName = sessionStorage.getItem("tekken3_bios_name");
     if (customBiosUrl) {
@@ -802,7 +1008,6 @@
       handleLocalRomFile(ev.target.files && ev.target.files[0], customBiosUrl);
     });
 
-    // If opened via ?join=CODE invite link, pair immediately as Player 2!
     const joinParam = urlParams.get("join");
     if (joinParam) {
       romDot.className = "dot live";
@@ -837,7 +1042,7 @@
         biosDot.className = "dot ok";
         biosText.textContent = "BIOS: Built-in HLE (PCSX-ReARMed)";
       }
-      launchEmulator("rom/tekken3.zip", "psx", customBiosUrl);
+      launchEmulator("rom/tekken3.cue", "psx", customBiosUrl, { "/tekken3.bin": "rom/tekken3.bin" });
       return;
     }
 
@@ -858,7 +1063,6 @@
       }
     } catch (_) {}
 
-    // 3) Fallback if no ROM hosted (or local CHD only)
     if (localStatus && localStatus.chdFound) {
       romDot.className = "dot ok";
       romText.textContent = `${localStatus.romName}`;
